@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ศึกผู้บัญชาการ</title>
+<link rel="icon" href="logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--panel:#1d2b45;--ink:#fff4d6;--gold:#f2b634;--bg:#6f9c4a}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:500 14px 'Chakra Petch',sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none}
+header,footer{background:var(--panel);padding:8px}
+header{border-bottom:3px solid var(--gold)}
+footer{border-top:3px solid var(--gold)}
+#view{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none}
+canvas{display:block}
+#msg{position:absolute;left:8px;right:8px;top:8px;text-align:center;background:#1d2b45dd;padding:6px;border-radius:6px;pointer-events:none}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.three{grid-template-columns:repeat(3,1fr)}
+button{font:inherit;color:var(--ink);background:#33486e;border:1px solid var(--gold);border-radius:6px;padding:3px 2px;min-height:40px;font-size:12px}
+button:disabled{opacity:.45}
+</style>
+</head>
+<body>
+<header><a href="index.html" style="display:inline-block;color:#fff4d6;margin-bottom:4px">กลับหน้าแรก BTAD</a><div id="stat"></div><div id="foe"></div><div id="cap"></div><progress id="bar" max="150" value="0" style="width:100%;height:8px;display:block;accent-color:#f2b634"></progress></header>
+<div id="view"><div id="msg">ใช้ทองฝึกทหารก่อน แล้วแตะเมืองสีม่วงเพื่อบุก</div></div>
+<footer>
+<div class="row" id="skills"></div>
+<div class="row three" id="train"></div>
+<div class="row three"><button id="home">ถอยกลับเมือง</button><button id="order">คำสั่ง: สมดุล</button><button id="look">เข้าดูสนามรบ</button><button id="show">ดูตัวละคร</button><button id="up">อัปเหมือง</button><button id="reset">เริ่มใหม่</button><button id="dig">ขุดทอง</button><button id="send">ส่งไปขุด 10</button><button id="back">เรียกกลับ 10</button><button id="build" style="grid-column:1/-1">อัปบ้าน</button></div>
+</footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), say=t=>$('msg').textContent=t;
+if(!window.THREE) say('โหลดระบบ 3D ไม่สำเร็จ ลองเปิดหน้านี้ใหม่');
+const T=['ทหารราบ','ทหารม้า','พลธนู','แอสซาซิน','จอมเวทย์'], COST=[50,50,50,80,100], COL=[0xd9483b,0x58c4f5,0x3fae4a,0x2b2b35,0xf28c28], FOE=0x5a2a6b;
+const view=$('view'), scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9fd0e8);
+const cam=new THREE.PerspectiveCamera(50,1,.1,300);
+const ren=new THREE.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,2));
+view.appendChild(ren.domElement);
+scene.add(new THREE.HemisphereLight(0xdff4ff,0x5a8a3a,.7));
+const sun=new THREE.DirectionalLight(0xfff1c9,.85); sun.position.set(18,30,10); scene.add(sun);
+ren.shadowMap.enabled=true; sun.castShadow=true; sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,far:90});
+mesh(new THREE.SphereGeometry(4,16,12),0xffe066,35,14,-70).material.emissive.set(0xffc400);
+function mesh(geo,color,x,y,z,parent=scene){
+  const m=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color}));
+  m.position.set(x,y,z); m.castShadow=m.receiveShadow=true; parent.add(m); return m;
+}
+const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+const ground=mesh(new THREE.PlaneGeometry(90,90),0x7ccf4f,0,0,0); ground.rotation.x=-Math.PI/2;
+for(let i=0;i<70;i++){
+  const x=(i*37%71)-35, z=(i*53%67)-33;
+  if(Math.abs(x)>14||Math.abs(z)>22){
+    mesh(new THREE.CylinderGeometry(.18,.28,2.4,6),0x7a5230,x,1.2,z);
+    [0,1,2].forEach(k=>mesh(new THREE.ConeGeometry(1.2-k*.28,1.9,8),0x2f9a47,x,2.8+k,z));
+  }
+}
+const grass=new THREE.InstancedMesh(new THREE.ConeGeometry(.09,.4,3),new THREE.MeshLambertMaterial({color:0x4fae35}),1800);
+const dummy=new THREE.Object3D();
+for(let i=0;i<1800;i++){dummy.position.set(Math.random()*60-30,.18,Math.random()*60-32); dummy.updateMatrix(); grass.setMatrixAt(i,dummy.matrix);}
+scene.add(grass);
+function city(x,z,color){
+  const g=new THREE.Group(); g.position.set(x,0,z); scene.add(g);
+  g.roof=[mesh(new THREE.ConeGeometry(1.6,1.4,4),color,0,3.2,0,g)];
+  mesh(box(2,2.5,2),0xd9c9a3,0,1.25,0,g);
+  [[-2,-2],[2,-2],[-2,2],[2,2]].forEach(p=>{
+    mesh(box(1,2,1),0xb5a583,p[0],1,p[1],g);
+    g.roof.push(mesh(box(1.2,.4,1.2),color,p[0],2.2,p[1],g));
+  });
+  [[0,-2,3,.4],[0,2,3,.4],[-2,0,.4,3],[2,0,.4,3]].forEach(w=>mesh(box(w[2],1.2,w[3]),0xb5a583,w[0],.6,w[1],g));
+  return g;
+}
+const HOME={x:0,z:16};
+const homeCity=city(HOME.x,HOME.z,0x2e63c9);
+const stage=[0,1,2].map(()=>{const g=new THREE.Group(); homeCity.add(g); return g;});
+[-3.3,3.3].forEach(x=>{ // ขั้น 2: บ้านเรือนรอบเมือง
+  mesh(box(1.4,1.1,1.6),0xf0dfb8,x,.55,0,stage[0]); mesh(new THREE.ConeGeometry(1.2,.8,4),0xc0563a,x,1.5,0,stage[0]).rotation.y=Math.PI/4;
+});
+[-2,2].forEach(x=>{ // ขั้น 3: หอคอยสูง
+  mesh(new THREE.CylinderGeometry(.55,.65,3.6,10),0x9ea7b3,x,1.8,-2,stage[1]); mesh(new THREE.ConeGeometry(.8,1.2,10),0x2e63c9,x,4.2,-2,stage[1]);
+});
+mesh(box(.12,2.4,.12),0x4a3520,0,4.9,0,stage[2]); // ขั้น 4: ธงทอง
+mesh(box(1.5,.9,.06),0xffd23f,.8,5.6,0,stage[2]);
+$('build').onclick=()=>{
+  const cost=[200,350,500][S.hlv-1];
+  if(S.won||!cost) return;
+  if(S.gold<cost) return say('อัปบ้านต้องใช้ '+cost+' ทอง');
+  S.gold-=cost; S.hlv++; S.maxHome+=50; S.home+=50; say('บ้านเลเวล '+S.hlv+' พลังสูงสุด '+S.maxHome);
+};
+const tags={}, v3=new THREE.Vector3();
+function tag(key,on,x,y,z,hp,max,color){
+  let e=tags[key];
+  if(!e){
+    e=tags[key]=document.createElement('div');
+    e.style.cssText='position:absolute;width:70px;margin-left:-35px;text-align:center;font-size:11px;text-shadow:0 1px 2px #000;pointer-events:none';
+    e.innerHTML='<span></span><div style="height:7px;background:#000a;border:1px solid #fff"><i style="display:block;height:100%"></i></div>';
+    view.appendChild(e);
+  }
+  v3.set(x,y,z).project(cam);
+  e.style.display=on&&!show&&Math.abs(v3.x)<1&&Math.abs(v3.y)<1?'block':'none';
+  e.style.left=(v3.x+1)/2*view.clientWidth+'px'; e.style.top=(1-v3.y)/2*view.clientHeight+'px';
+  e.firstChild.textContent=Math.ceil(hp)+'/'+Math.ceil(max);
+  const f=e.querySelector('i'); f.style.width=Math.max(0,Math.min(100,hp/max*100))+'%'; f.style.background=color;
+}
+function hud(){
+  const a=army.position, n=total(), r=S.raid;
+  if(!(S.target&&!S.goal)&&!r) S.peak=n; else S.peak=Math.max(S.peak,n);
+  tag('home',true,HOME.x,5,HOME.z,S.home,S.maxHome,'#46d65a');
+  S.cities.forEach((c,i)=>tag('c'+i,!c.own,c.x,4.8,c.z,c.wall+c.guard*5,c.maxW+c.maxG*5,'#ff4b3e'));
+  tag('army',n>.5,a.x,3.2,a.z,n,Math.max(S.peak,1),'#46d65a');
+  tag('raid',!!r,r?r.x:0,2.4,r?r.z:0,r?r.n:0,12,'#ff4b3e');
+}
+const army=new THREE.Group(); scene.add(army);
+const hero=new THREE.Group(); army.add(hero);
+function viking(g){ // ผู้บัญชาการไวกิ้ง
+  const P=(w,h,d,c,x,y,z,par=g)=>mesh(box(w,h,d),c,x,y,z,par);
+  [-.2,.2].forEach(x=>P(.26,.55,.3,0x3a2d22,x,.28,0));
+  P(.8,.75,.45,0x6b4a2a,0,.92,0); P(.84,.14,.49,0xf2b634,0,.62,0);
+  P(.95,1.15,.08,0xa3201c,0,.82,.3); // ผ้าคลุม
+  P(1.1,.24,.55,0xd8cbb0,0,1.34,0); // ขนสัตว์คลุมไหล่
+  mesh(new THREE.SphereGeometry(.27,10,8),0xf0c8a0,0,1.66,0,g);
+  P(.36,.38,.18,0xc9641e,0,1.46,-.23); // เครา
+  mesh(new THREE.SphereGeometry(.3,10,8,0,Math.PI*2,0,Math.PI/2),0x9aa3ad,0,1.74,0,g);
+  [-1,1].forEach(s=>{mesh(new THREE.ConeGeometry(.1,.5,7),0xfff4d6,s*.4,1.98,0,g).rotation.z=-s*.7; P(.2,.6,.22,0xf0c8a0,s*.53,1,0);});
+  const shield=mesh(new THREE.CylinderGeometry(.45,.45,.1,16),0x2e63c9,-.7,.95,-.1,g); shield.rotation.z=Math.PI/2;
+  mesh(new THREE.SphereGeometry(.13,8,6),0xf2b634,-.78,.95,-.1,g);
+  const axe=new THREE.Group(); axe.position.set(.62,.9,-.12); g.add(axe);
+  P(.1,1.8,.1,0x4a3520,0,.45,0,axe);
+  [-1,1].forEach(s=>{P(.08,.3,.28,0xcfd6dd,0,1.15,s*.17,axe); P(.08,.6,.14,0xcfd6dd,0,1.15,s*.37,axe);});
+  g.axe=axe;
+}
+viking(hero); hero.scale.setScalar(1.25);
+const aura=mesh(new THREE.TorusGeometry(2.8,.1,6,40),0xffe066,0,.15,0,army); aura.rotation.x=Math.PI/2;
+function soldier(type,color,parent){
+  const g=new THREE.Group(); parent.add(g);
+  const P=(w,h,d,c,x,y,z)=>mesh(box(w,h,d),c,x,y,z,g);
+  const up=type==1?.45:0, skin=0xf0c8a0, steel=0xcfd6dd, wood=0x6b4a2a;
+  if(type==1){ // ม้า
+    P(.36,.34,.9,0x7a4a2b,0,.55,0); P(.2,.5,.22,0x7a4a2b,0,.85,-.45); P(.2,.2,.38,0x7a4a2b,0,1.07,-.58); P(.1,.4,.1,0x2b1a10,0,.55,.52);
+    [[-.13,-.32],[.13,-.32],[-.13,.32],[.13,.32]].forEach(p=>P(.1,.42,.1,0x4a2c18,p[0],.21,p[1]));
+    P(.4,.12,.4,color,0,.76,.05);
+  } else [-.1,.1].forEach(x=>P(.12,.32,.14,0x3a2d22,x,.16,0));
+  P(.36,.44,.24,color,0,.55+up,0);
+  [-.24,.24].forEach(x=>P(.1,.36,.12,color,x,.56+up,0));
+  mesh(new THREE.SphereGeometry(.15,8,6),skin,0,.92+up,0,g);
+  if(type==3){ // แอสซาซิน: ฮู้ด หน้ากาก มีดคู่
+    mesh(new THREE.ConeGeometry(.23,.4,8),color,0,1.1,.03,g); P(.24,.1,.08,0xa3201c,0,.87,-.13);
+    [-.28,.28].forEach(x=>P(.04,.06,.45,steel,x,.4,-.22)); P(.4,.08,.28,0xa3201c,0,.4,0);
+  } else if(type==4){ // จอมเวทย์: เสื้อคลุม หมวกยาว คทา
+    mesh(new THREE.ConeGeometry(.35,.7,10),color,0,.35,0,g); mesh(new THREE.ConeGeometry(.2,.55,10),color,0,1.28,0,g);
+    mesh(new THREE.CylinderGeometry(.3,.3,.04,12),color,0,1.02,0,g); P(.2,.22,.08,0xffffff,0,.76,-.13);
+    P(.05,1.2,.05,wood,.34,.7,-.1); mesh(new THREE.SphereGeometry(.12,8,6),0x66f0ff,.34,1.38,-.1,g).material.emissive.set(0x2299bb);
+  } else if(type==2){ // ธนู: หมวกคลุม คันธนู กระบอกลูกธนู
+    mesh(new THREE.ConeGeometry(.2,.28,8),color,0,1.12,0,g);
+    const bow=mesh(new THREE.TorusGeometry(.32,.025,5,12,Math.PI),wood,-.3,.62,-.14,g); bow.rotation.set(0,Math.PI/2,-Math.PI/2);
+    P(.14,.4,.14,wood,.1,.68,.2); P(.12,.1,.12,0xffffff,.1,.93,.2);
+  } else {
+    mesh(new THREE.SphereGeometry(.17,8,6,0,Math.PI*2,0,Math.PI/2),steel,0,.96+up,0,g);
+    P(.06,.18,.06,color,0,1.17+up,0);
+    if(type==0){P(.08,.46,.36,color,-.33,.55,-.05); P(.1,.14,.14,0xf2b634,-.34,.55,-.05); P(.05,.55,.08,steel,.3,.82,-.1);}
+    else {P(.05,.05,1.3,wood,.3,1.05,-.35); P(.09,.09,.2,steel,.3,1.05,-1.05); P(.04,.18,.25,color,.3,1.15,-.8);}
+  }
+  return g;
+}
+function slot(i,color,parent){
+  const g=new THREE.Group(); parent.add(g);
+  g.kind=[0,1,2,3,4].map(t=>soldier(t,color||COL[t],g));
+  g.position.set((i%5-2)*.85,0,1+Math.floor(i/5)*1.1);
+  return g;
+}
+const units=[...Array(30)].map((v,i)=>slot(i,0,army));
+const foes=new THREE.Group(); scene.add(foes);
+const enemy=[...Array(10)].map((v,i)=>{const g=slot(i,FOE,foes); g.position.z=-Math.floor(i/5)*.8; g.rotation.y=Math.PI; return g;});
+const arrows=[...Array(6)].map(()=>mesh(box(.05,.05,.6),0xfff4d6,0,0,0));
+mesh(box(12,.2,8),0xd9c9a3,60,-.1,0);
+const models=[0,1,2,3,4].map(t=>{const m=soldier(t,COL[t],scene); m.position.set(60+(t-2)*2,0,0); m.scale.setScalar(1.7); return m;});
+const chief=new THREE.Group(); scene.add(chief); viking(chief); chief.position.set(60,1.2,-3); chief.scale.setScalar(1.5);
+mesh(box(2,1.2,2),0x77716a,60,.6,-3);
+let digAt=0;
+function dig(){
+  if(performance.now()-digAt<1000) return;
+  digAt=performance.now(); S.gold+=5*S.mine; pop('+'+5*S.mine+' ทอง');
+}
+$('dig').onclick=dig;
+const wk=()=>S.work.reduce((a,b)=>a+b,0);
+function move(from,to,msg){
+  const n=from.reduce((a,b)=>a+b,0); if(n<.5) return say(msg);
+  const k=Math.min(10,n)/n;
+  from.forEach((v,i)=>{to[i]+=v*k; from[i]-=v*k;});
+}
+$('send').onclick=()=>move(S.army,S.work,'ไม่มีทหารให้ส่งไปขุด');
+$('back').onclick=()=>move(S.work,S.army,'ไม่มีคนงานในเหมือง');
+const crew=[...Array(6)].map((v,i)=>{const m=soldier(0,0x8a6a3a,scene); m.position.set(4+i*.9,0,18+i%2*.7); return m;});
+function pop(text){
+  const e=document.createElement('b'); e.textContent=text;
+  e.style.cssText='position:absolute;left:55%;top:55%;color:#ffe23f;font-size:24px;text-shadow:0 2px 3px #000;pointer-events:none';
+  view.appendChild(e);
+  e.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY(-80px)',opacity:0}],1000).onfinish=()=>e.remove();
+}
+const band=new THREE.Group(); scene.add(band);
+const raiders=[...Array(5)].map((v,i)=>{const g=slot(i,FOE,band); g.position.z=0; g.rotation.y=Math.PI; g.kind.forEach((m,t)=>m.visible=t==0); return g;});
+let earned=0;
+function raidStep(dt){
+  earned+=wk()*.2*dt;
+  if(earned>=6){pop('คนงาน +'+Math.floor(earned)+' ทอง'); earned=0;}
+  let r=S.raid;
+  if(!r){
+    S.home=Math.min(S.maxHome,S.home+dt); S.next-=dt;
+    const c=S.cities.find(c=>!c.own);
+    if(S.next<=0&&c){S.raid={x:c.x,z:c.z+3,n:12}; say('ศัตรูกำลังบุกมา! นำทัพไปสกัด');}
+    return;
+  }
+  const dx=-r.x, dz=12-r.z, d=Math.hypot(dx,dz), met=total()>.5&&Math.hypot(army.position.x-r.x,army.position.z-r.z)<5;
+  if(met){
+    r.n-=total()*.08*ORDER[stance][1]*(S.t[0].on>0?1.3:1)*dt;
+    const n=total(), loss=Math.min(n,r.n>0?r.n*.05*dt/ORDER[stance][2]/(S.t[1].on>0?1.4:1):0);
+    S.army=S.army.map(v=>v-v*loss/n); S.lost+=loss;
+  } else if(d>.3){r.x+=dx/d*1.5*dt; r.z+=dz/d*1.5*dt;}
+  else S.home-=r.n*.3*dt;
+  if(r.n<=0){S.raid=null; S.next=60; S.gold+=50; pop('ชนะ +50 ทอง');}
+  if(S.home<=0){S.home=0; S.won=true; say('เมืองเราแตกแล้ว กดเริ่มใหม่');}
+}
+// เหมืองทอง
+mesh(new THREE.DodecahedronGeometry(1.8),0x77716a,7,.8,15);
+mesh(box(.9,1.1,.2),0x1c140c,7,.55,16.6);
+[[5.6,16.8],[6,17.3],[8.4,16.9],[7.8,15]].forEach((p,i)=>mesh(new THREE.OctahedronGeometry(.4),0xffd23f,p[0],i==3?2.5:.35,p[1]));
+const miner=soldier(0,0x8a6a3a,scene); miner.position.set(5.2,0,15.8); miner.rotation.y=-1.2;
+let close=false, show=false, stance=0;
+const ORDER=[['สมดุล',1,1],['บุกเต็มกำลัง',1.3,.75],['ตั้งรับ',.75,1.5]];
+$('order').onclick=()=>{stance=(stance+1)%3; $('order').textContent='คำสั่ง: '+ORDER[stance][0];};
+$('look').onclick=()=>{close=!close; show=false; $('look').textContent=close?'กลับมุมแผนที่':'เข้าดูสนามรบ';};
+$('show').onclick=()=>{show=!show; say(show?'หลัง: ผู้บัญชาการไวกิ้ง จากซ้าย: ราบ ม้า ธนู แอสซาซิน จอมเวทย์':'กลับสู่สนามรบ');};
+$('up').onclick=()=>{const cost=150*S.mine; if(S.gold<cost) return say('อัปเหมืองต้องใช้ '+cost+' ทอง'); S.gold-=cost; S.mine++; say('เหมืองเลเวล '+S.mine);};
+
+const SK=[
+ {n:'คำรามศึก',d:'โจมตี +30%',dur:10,cd:30},
+ {n:'กำแพงโล่',d:'ป้องกัน +40%',dur:8,cd:25},
+ {n:'บุกสายฟ้า',d:'ความเร็ว +50%',dur:6,cd:20},
+ {n:'ปลุกขวัญ',d:'ฟื้นทหาร 15%',dur:0,cd:45}];
+let S;
+function init(){
+  if(S) S.cities.forEach(c=>scene.remove(c.g));
+  S={gold:200,mine:1,army:[0,0,0,0,0],work:[0,0,0,0,0],home:100,maxHome:100,hlv:1,peak:0,next:60,raid:null,lost:0,lv:1,target:null,goal:null,t:SK.map(()=>({on:0,cd:0})),won:false,
+   cities:[['ด่านหน้า',-8,5,150,40,0],['ป้อมหิน',8,-5,400,80,1],['เมืองหลวง',0,-18,700,120,2]].map(a=>({name:a[0],x:a[1],z:a[2],wall:a[3],maxW:a[3],guard:a[4],maxG:a[4],type:a[5],own:false,g:city(a[1],a[2],FOE)}))};
+  army.position.set(0,0,12);
+  say('ใช้ทองฝึกทหารก่อน แล้วแตะเมืองสีม่วงเพื่อบุก');
+}
+const total=()=>S.army.reduce((a,b)=>a+b,0);
+SK.forEach((k,i)=>{
+  const b=document.createElement('button');
+  b.onclick=()=>{
+    if(S.t[i].cd>0||S.won) return;
+    S.t[i]={on:k.dur,cd:k.cd};
+    if(i==3){ // ฟื้นจากทหารที่บาดเจ็บ
+      const n=total(), heal=Math.max(0,Math.min(S.lost,Math.max(n,20)*.15,150-n-wk()));
+      if(n>0) S.army=S.army.map(v=>v+heal*v/n); else S.army=S.army.map(()=>heal/5);
+      S.lost-=heal;
+    }
+    say(k.n+': '+k.d);
+  };
+  $('skills').appendChild(b);
+});
+T.forEach((name,i)=>{
+  const b=document.createElement('button');
+  b.innerHTML='ฝึก'+name+'<br>10 นาย '+COST[i]+' ทอง';
+  b.onclick=()=>{
+    if(Math.hypot(army.position.x-HOME.x,army.position.z-HOME.z)>6) return say('ต้องกลับเมืองเราก่อนจึงรับทหารได้');
+    if(S.gold<COST[i]) return say('ทองไม่พอ รอสักครู่');
+    if(total()+wk()>149.5) return say('กองทัพเต็มแล้ว (สูงสุด 150)');
+    S.gold-=COST[i]; S.army[i]+=Math.min(10,150-total()-wk());
+  };
+  $('train').appendChild(b);
+});
+$('home').onclick=()=>{S.target=null; S.goal={x:HOME.x,z:HOME.z-4}; say('ถอยทัพ');};
+$('reset').onclick=init;
+const ray=new THREE.Raycaster();
+ren.domElement.addEventListener('pointerup',e=>{
+  const r=ren.domElement.getBoundingClientRect();
+  ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},cam);
+  const hit=ray.intersectObject(ground)[0]; if(!hit||S.won) return;
+  if(show) return;
+  const p=hit.point, c=S.cities.find(c=>ray.intersectObject(c.g,true).length||Math.hypot(p.x-c.x,p.z-c.z)<3.5);
+  if(Math.hypot(p.x-7,p.z-15.5)<2.8) return dig();
+  if(c&&!c.own){
+    if(total()<1) return say('ไม่มีทหาร กลับเมืองไปฝึกก่อน');
+    S.target=c; S.goal={x:c.x,z:c.z+5.5};
+    say('บุก'+c.name+' ศัตรูเป็น'+T[c.type]+' ใช้'+T[(c.type+2)%3]+'จะได้เปรียบ');
+  } else { S.target=null; S.goal={x:p.x,z:p.z}; }
+});
+function fight(c,dt){
+  let power=0;
+  S.army.forEach((n,i)=>power+=n*(i>2?[1.3,1.6][i-3]:(i+1)%3==c.type?1.5:(c.type+1)%3==i?.7:1));
+  let dmg=power*.5*(1+(S.lv-1)*.1)*(S.t[0].on>0?1.3:1)*ORDER[stance][1]*dt;
+  if(c.wall>0) c.wall=Math.max(0,c.wall-dmg);
+  else c.guard=Math.max(0,c.guard-dmg/5);
+  const n=total(), loss=Math.min(n,c.guard*.08*dt/(S.t[1].on>0?1.4:1)/ORDER[stance][2]);
+  if(n>0) S.army=S.army.map(v=>v-v*loss/n);
+  S.lost+=loss;
+  if(c.guard<=0&&c.wall<=0){
+    c.own=true; c.g.roof.forEach(m=>m.material.color.set(0x2e63c9));
+    S.target=null; S.lv++; S.gold+=200;
+    S.won=S.cities.every(c=>c.own);
+    say(S.won?'ชัยชนะ! ยึดครบทุกเมืองแล้ว':'ยึด'+c.name+'ได้ ผู้บัญชาการเลเวล '+S.lv+' รับ 200 ทอง');
+  } else if(total()<1){
+    S.army=[0,0,0,0,0]; $('home').onclick(); say('ทัพแตก! กลับเมืองไปฝึกทหารใหม่');
+  }
+}
+let last=performance.now();
+function loop(now){
+  const dt=Math.min((now-last)/1000,.05); last=now;
+  if(!S.won){
+    S.gold+=(4*S.mine+wk()*.2)*dt; raidStep(dt);
+    S.t.forEach(t=>{t.on=Math.max(0,t.on-dt); t.cd=Math.max(0,t.cd-dt);});
+    if(S.goal){
+      const dx=S.goal.x-army.position.x, dz=S.goal.z-army.position.z, d=Math.hypot(dx,dz), step=5*(S.t[2].on>0?1.5:1)*dt;
+      if(d<=step){army.position.set(S.goal.x,0,S.goal.z); S.goal=null;}
+      else {army.position.x+=dx/d*step; army.position.z+=dz/d*step;}
+    } else if(S.target) fight(S.target,dt);
+    S.cities.forEach(c=>{if(!c.own&&c!==S.target){c.wall=Math.min(c.maxW,c.wall+5*dt); c.guard=Math.min(c.maxG,c.guard+dt);}});
+  }
+  const list=[];
+  [0,1,2,3,4].forEach(t=>{for(let j=0;j<Math.ceil(S.army[t]/5-.01);j++) list.push(t);});
+  const battle=S.target&&!S.goal;
+  units.forEach((u,i)=>{
+    u.visible=i<list.length;
+    u.kind.forEach((m,t)=>{
+      m.visible=t==list[i];
+      m.position.z=battle&&t!=2&&t!=4?-Math.max(0,Math.sin(now/150+i))*.5:0;
+    });
+    u.position.y=S.goal?Math.abs(Math.sin(now/110+i))*.18:0;
+  });
+  const c0=S.target;
+  foes.visible=!!c0;
+  if(c0) foes.position.set(c0.x,0,c0.z+3.4);
+  enemy.forEach((e,i)=>{
+    e.visible=!!c0&&i<Math.ceil(c0.guard/12);
+    e.kind.forEach((m,t)=>{m.visible=!!c0&&t==c0.type; m.position.z=battle?-Math.max(0,Math.sin(now/170+i*2))*.3:0;});
+  });
+  arrows.forEach((a,i)=>{
+    a.visible=!!battle&&S.army[2]>0;
+    if(!a.visible) return;
+    const k=(now/700+i/6)%1;
+    a.position.set(c0.x+(i-2.5)*.6,1+Math.sin(k*Math.PI)*2,army.position.z+3-k*(army.position.z+3-c0.z-2.5));
+  });
+  models.forEach(m=>m.rotation.y=now/900);
+  chief.rotation.y=Math.PI+Math.sin(now/1200)*.8;
+  hero.axe.rotation.x=battle?-Math.abs(Math.sin(now/180))*1.3:0;
+  const full=total()+wk()>149.5;
+  $('bar').value=total()+wk();
+  band.visible=!!S.raid;
+  if(S.raid){band.position.set(S.raid.x,0,S.raid.z); raiders.forEach((g,i)=>g.visible=i<Math.ceil(S.raid.n/2.5));}
+  crew.forEach((m,i)=>{m.visible=i<Math.ceil(wk()/10); m.rotation.x=-Math.abs(Math.sin(now/250+i))*.35;});
+  $('cap').textContent='ทัพรบ '+Math.round(total())+' + คนขุด '+Math.round(wk())+' /150'+(full?' เต็ม!':'')+' | เมืองเรา '+Math.ceil(S.home)+(S.raid?' ศัตรูบุก!':'');
+  [...$('train').children].forEach(b=>b.disabled=full);
+  $('dig').textContent=now-digAt<1000?'กำลังขุด...':'ขุดทอง +'+5*S.mine;
+  miner.rotation.x=-Math.abs(Math.sin(now/250))*.35;
+  $('up').innerHTML='อัปเหมือง Lv.'+S.mine+'<br>'+150*S.mine+' ทอง';
+  aura.visible=S.t.slice(0,3).some(t=>t.on>0);
+  $('stat').textContent=`ทอง ${Math.floor(S.gold)} (+${Math.round(4*S.mine+wk()*.2)}/วิ) | ผู้บัญชาการ Lv.${S.lv} | `+T.map((t,i)=>t+' '+Math.round(S.army[i])).join(' ');
+  const c=S.target;
+  $('foe').textContent=c?`${c.name}: กำแพง ${Math.ceil(c.wall)} ทหาร ${Math.ceil(c.guard)} (${T[c.type]})`:`ยึดแล้ว ${S.cities.filter(c=>c.own).length}/3 เมือง`;
+  [...$('skills').children].forEach((b,i)=>{
+    const t=S.t[i]; b.disabled=t.cd>0;
+    const k=SK[i];
+    b.innerHTML=k.n+'<br><small>'+(t.on>0?'ทำงาน '+Math.ceil(t.on)+' วิ':t.cd>0?'พร้อมใน '+Math.ceil(t.cd)+' วิ':k.d+'<br>'+(k.dur?'นาน '+k.dur+' วิ':'ทันที')+'<br>คูลดาวน์ '+k.cd+' วิ')+'</small>';
+  });
+  const a=army.position;
+  if(show){cam.position.set(60,5,14); cam.lookAt(60,1.2,0);}
+  else if(close){cam.position.set(a.x+8,6,a.z+5); cam.lookAt(a.x,.5,a.z);}
+  else {cam.position.set(a.x*.6,20,a.z+17); cam.lookAt(a.x*.6,0,a.z-3);}
+  stage.forEach((g,i)=>g.visible=S.hlv>i+1);
+  homeCity.scale.setScalar(1+(S.hlv-1)*.08);
+  homeCity.roof.forEach(m=>m.material.color.set(S.hlv>3?0xffc72c:0x2e63c9));
+  $('build').textContent=S.hlv>3?'บ้านเลเวลสูงสุดแล้ว':'อัปบ้าน Lv.'+S.hlv+' ('+[200,350,500][S.hlv-1]+' ทอง)';
+  ren.render(scene,cam);
+  hud();
+  requestAnimationFrame(loop);
+}
+new ResizeObserver(()=>{
+  const w=view.clientWidth,h=view.clientHeight;
+  ren.setSize(w,h); cam.aspect=w/h; cam.updateProjectionMatrix();
+}).observe(view);
+init(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
